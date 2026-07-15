@@ -1,0 +1,31 @@
+//
+// This source file is part of the PaceSense based on the Stanford Spezi Template Application project
+//
+// SPDX-FileCopyrightText: 2023 Stanford University
+//
+// SPDX-License-Identifier: MIT
+//
+
+import SwiftUI
+
+
+struct AccountButton: View {
+    @Binding private var isPresented: Bool
+    
+    
+    var body: some View {
+        Button("Your Account", systemImage: "person.crop.circle") {
+            isPresented = true
+        }
+    }
+    
+    
+    init(isPresented: Binding<Bool>) {
+        self._isPresented = isPresented
+    }
+}
+
+
+#Preview(traits: .sizeThatFitsLayout) {
+    AccountButton(isPresented: .constant(false))
+}

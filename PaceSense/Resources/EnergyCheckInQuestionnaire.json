@@ -1,0 +1,82 @@
+{
+  "resourceType": "Questionnaire",
+  "language": "en-US",
+  "id": "EnergyCheckIn",
+  "name": "EnergyCheckIn",
+  "title": "Morning Energy Check-In",
+  "description": "Daily pacing check-in: energy, sleep, PEM risk, and planned intensity.",
+  "version": "1",
+  "status": "active",
+  "publisher": "PaceSense",
+  "meta": {
+    "profile": [
+      "http://spezi.stanford.edu/fhir/StructureDefinition/sdf-Questionnaire"
+    ],
+    "tag": [
+      {
+        "system": "urn:ietf:bcp:47",
+        "code": "en-US",
+        "display": "English"
+      }
+    ]
+  },
+  "subjectType": ["Patient"],
+  "purpose": "Capture daily energy state to suggest a step budget and inform Pace Coach.",
+  "date": "2026-07-14T00:00:00-07:00",
+  "url": "http://spezi.stanford.edu/fhir/questionnaire/pacesense-energy-check-in",
+  "item": [
+    {
+      "linkId": "energy_level",
+      "type": "choice",
+      "text": "How is your energy right now? (0 = drained, 10 = fully charged)",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "0", "display": "0 — Drained" } },
+        { "valueCoding": { "code": "1", "display": "1" } },
+        { "valueCoding": { "code": "2", "display": "2" } },
+        { "valueCoding": { "code": "3", "display": "3" } },
+        { "valueCoding": { "code": "4", "display": "4" } },
+        { "valueCoding": { "code": "5", "display": "5 — Medium" } },
+        { "valueCoding": { "code": "6", "display": "6" } },
+        { "valueCoding": { "code": "7", "display": "7" } },
+        { "valueCoding": { "code": "8", "display": "8" } },
+        { "valueCoding": { "code": "9", "display": "9" } },
+        { "valueCoding": { "code": "10", "display": "10 — Fully charged" } }
+      ]
+    },
+    {
+      "linkId": "sleep_quality",
+      "type": "choice",
+      "text": "How was your sleep last night?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "poor", "display": "Poor" } },
+        { "valueCoding": { "code": "fair", "display": "Fair" } },
+        { "valueCoding": { "code": "good", "display": "Good" } },
+        { "valueCoding": { "code": "great", "display": "Great" } }
+      ]
+    },
+    {
+      "linkId": "pem_crash",
+      "type": "choice",
+      "text": "Did yesterday’s activity crash you or trigger a PEM flare?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "yes", "display": "Yes" } },
+        { "valueCoding": { "code": "somewhat", "display": "Somewhat" } },
+        { "valueCoding": { "code": "no", "display": "No" } }
+      ]
+    },
+    {
+      "linkId": "planned_intensity",
+      "type": "choice",
+      "text": "What intensity are you planning for today?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "rest", "display": "Rest day" } },
+        { "valueCoding": { "code": "light", "display": "Light" } },
+        { "valueCoding": { "code": "normal", "display": "Normal" } }
+      ]
+    }
+  ]
+}

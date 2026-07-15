@@ -1,0 +1,50 @@
+{
+  "resourceType": "Questionnaire",
+  "language": "en-US",
+  "id": "WeeklyPacingReview",
+  "name": "WeeklyPacingReview",
+  "title": "Weekly Pacing Review",
+  "description": "A short weekly reflection on pacing and energy.",
+  "version": "1",
+  "status": "active",
+  "publisher": "PaceSense",
+  "subjectType": ["Patient"],
+  "purpose": "Weekly self-management review for pacing.",
+  "date": "2026-07-14T00:00:00-07:00",
+  "url": "http://spezi.stanford.edu/fhir/questionnaire/pacesense-weekly-review",
+  "item": [
+    {
+      "linkId": "week_energy",
+      "type": "choice",
+      "text": "Overall, how stable was your energy this week?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "unstable", "display": "Unstable / crashes" } },
+        { "valueCoding": { "code": "mixed", "display": "Mixed" } },
+        { "valueCoding": { "code": "steady", "display": "Mostly steady" } }
+      ]
+    },
+    {
+      "linkId": "overdid",
+      "type": "choice",
+      "text": "Did you overdo activity on any day?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "often", "display": "Often" } },
+        { "valueCoding": { "code": "once_or_twice", "display": "Once or twice" } },
+        { "valueCoding": { "code": "rarely", "display": "Rarely / no" } }
+      ]
+    },
+    {
+      "linkId": "next_week_goal",
+      "type": "choice",
+      "text": "What is your pacing focus for next week?",
+      "required": true,
+      "answerOption": [
+        { "valueCoding": { "code": "more_rest", "display": "Protect more rest" } },
+        { "valueCoding": { "code": "stay_course", "display": "Stay the course" } },
+        { "valueCoding": { "code": "gentle_activity", "display": "Gentle consistent activity" } }
+      ]
+    }
+  ]
+}
