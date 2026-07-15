@@ -12,6 +12,7 @@ import SwiftUI
 struct PlanAddEventSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PlanEventStore.self) private var planStore
+    @Environment(EventKitCalendarStore.self) private var calendarStore
     
     @AppStorage(StorageKeys.coachPendingPrompt) private var coachPendingPrompt = ""
     @AppStorage(StorageKeys.homeTabSelection) private var selectedTab = HomeView.Tabs.today
@@ -24,6 +25,7 @@ struct PlanAddEventSheet: View {
     @State private var durationMinutes = 30
     @State private var recurrence: PlanEvent.Recurrence = .none
     @State private var notes = ""
+    @State private var syncToPhone = true
     
     private let day: Date
     private let stepsToday: Int
@@ -82,6 +84,11 @@ struct PlanAddEventSheet: View {
                 basicsSection
                 estimateSection
                 notesSection
+                if calendarStore.authorizationGranted {
+                    Section {
+                        Toggle("Also sync to PaceSense phone calendar", isOn: $syncToPhone)
+                    }
+                }
                 coachSection
             }
             .navigationTitle("Add to Plan")
@@ -90,6 +97,7 @@ struct PlanAddEventSheet: View {
             .onAppear {
                 start = Self.defaultStart(on: day)
                 end = start.addingTimeInterval(60 * 60)
+                syncToPhone = calendarStore.syncEnabled
             }
             .onChange(of: start) { _, newStart in
                 if end <= newStart {
@@ -227,6 +235,13 @@ struct PlanAddEventSheet: View {
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         planStore.upsert(event)
+        if syncToPhone && calendarStore.syncEnabled {
+            _Concurrency.Task {
+                if let identifier = try? await calendarStore.syncToPhoneCalendar(event) {
+                    planStore.updateEventKitIdentifier(event.id, identifier: identifier)
+                }
+            }
+        }
     }
     
     

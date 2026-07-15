@@ -47,15 +47,64 @@ enum CoachInferenceFailureKind: Sendable {
 
 struct CoachSuggestion: Identifiable, Hashable, Sendable {
     let id: String
+    /// Chip label and the short text shown in chat.
     let title: String
-    let prompt: String
+    /// Full instruction sent to the model (not shown in chat).
+    let backendPrompt: String
+    
+    
+    init(id: String, title: String, backendPrompt: String? = nil) {
+        self.id = id
+        self.title = title
+        self.backendPrompt = backendPrompt ?? title
+    }
+}
+
+
+/// Encodes queued Coach prompts so the chat shows a friendly label while the model gets full context.
+enum CoachPendingPromptCodec {
+    private struct Payload: Codable {
+        let display: String
+        let backend: String
+    }
+    
+    
+    static func encode(display: String, backend: String? = nil) -> String {
+        let payload = Payload(display: display, backend: backend ?? display)
+        guard let data = try? JSONEncoder().encode(payload),
+              let encoded = String(data: data, encoding: .utf8) else {
+            return display
+        }
+        return "v2:\(encoded)"
+    }
+    
+    
+    static func decode(_ raw: String) -> (display: String, backend: String) {
+        guard raw.hasPrefix("v2:"),
+              let data = String(raw.dropFirst(3)).data(using: .utf8),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed, trimmed)
+        }
+        return (payload.display, payload.backend)
+    }
 }
 
 
 enum CoachPrompts {
-    static let planMyDay = """
-        Using my live PaceSense check-in and step budget, draft a gentle hour-by-hour pacing plan \
-        for the rest of today. Include at least two rest windows. Keep it short and concrete.
+    static let planMyDayBackend = """
+        Using my live PaceSense check-in, step goal/ceiling, and PHONE CALENDAR busy times, \
+        draft a practical hour-by-hour pacing plan for the rest of today. Work around existing \
+        appointments. Include at least two rest windows and one gentle movement block that fits \
+        my schedule. Keep the human reply short, then you MUST append a planEvents JSON block \
+        (the app shows a calendar widget from this JSON — replies without JSON cannot be added to Plan).
+        """
+    
+    static let blockWeekExerciseBackend = """
+        Look at my PHONE CALENDAR for this week and my step goal/ceiling. Suggest specific \
+        15–30 minute movement blocks I should add to my calendar on lighter days, and rest \
+        protection on heavy days. Be concrete with times. Include planEvents JSON for any \
+        blocks I should add.
         """
     
     static let morningBriefing = """
@@ -81,52 +130,92 @@ enum CoachPrompts {
         messageCount: Int
     ) -> [CoachSuggestion] {
         if messageCount == 0 {
-            var starter: [CoachSuggestion] = [
-                .init(id: "briefing", title: "Morning briefing", prompt: morningBriefing),
-                .init(id: "plan", title: "Plan my day", prompt: planMyDay),
-                .init(id: "pem", title: "Explain PEM", prompt: "Explain PEM simply in pacing terms."),
-                .init(id: "budget", title: "Am I over budget?", prompt: "Am I over budget today based on my steps vs budget?")
-            ]
-            if !hasCheckIn {
-                starter.insert(
-                    .init(
-                        id: "nocheckin",
-                        title: "No check-in yet",
-                        prompt: "I haven’t finished morning check-in. Give a safe default pacing plan until I check in."
-                    ),
-                    at: 0
-                )
-            }
-            if overBudget {
-                starter.insert(
-                    .init(
-                        id: "over",
-                        title: "I’m over budget",
-                        prompt: "I’m already over my step budget. Help me protect the rest of today without guilt."
-                    ),
-                    at: 0
-                )
-            }
-            return starter
+            return starterSuggestions(hasCheckIn: hasCheckIn, overBudget: overBudget)
         }
-        
         if messageCount < 4 {
-            return [
-                .init(id: "rest", title: "Rest micro-break", prompt: "Suggest a rest micro-break for the next 15 minutes."),
-                .init(id: "tomorrow", title: "Change tomorrow", prompt: "What should I change tomorrow based on today?"),
-                .init(id: "week", title: "Interpret week", prompt: interpretWeek),
-                .init(id: "learn", title: "Point me to Learn", prompt: "Name one Learn card I should open next and why.")
-            ]
+            return midChatSuggestions()
         }
-        
-        return [
-            .init(id: "shorter", title: "Make that shorter", prompt: "Make your last answer shorter and more actionable."),
-            .init(id: "evening", title: "Evening wind-down", prompt: "Help me wind down tonight without another boom–bust."),
-            .init(id: "insight", title: "Deepen insight", prompt: deepenInsight),
+        return lateChatSuggestions()
+    }
+    
+    
+    private static func starterSuggestions(hasCheckIn: Bool, overBudget: Bool) -> [CoachSuggestion] {
+        var starter: [CoachSuggestion] = [
+            .init(id: "briefing", title: "Morning briefing", backendPrompt: morningBriefing),
+            .init(id: "plan", title: "Plan my day", backendPrompt: planMyDayBackend),
+            .init(id: "weekblocks", title: "Block movement", backendPrompt: blockWeekExerciseBackend),
+            .init(id: "pem", title: "Explain PEM", backendPrompt: "Explain PEM simply in pacing terms."),
+            .init(
+                id: "budget",
+                title: "Am I over budget?",
+                backendPrompt: "Am I over budget today based on my steps vs budget?"
+            )
+        ]
+        if !hasCheckIn {
+            starter.insert(
+                .init(
+                    id: "nocheckin",
+                    title: "No check-in yet",
+                    backendPrompt: """
+                        I haven’t finished morning check-in. Give a safe default pacing plan until I check in.
+                        """
+                ),
+                at: 0
+            )
+        }
+        if overBudget {
+            starter.insert(
+                .init(
+                    id: "over",
+                    title: "I’m over budget",
+                    backendPrompt: "I’m already over my step budget. Help me protect the rest of today without guilt."
+                ),
+                at: 0
+            )
+        }
+        return starter
+    }
+    
+    
+    private static func midChatSuggestions() -> [CoachSuggestion] {
+        [
+            .init(
+                id: "rest",
+                title: "Rest micro-break",
+                backendPrompt: "Suggest a rest micro-break for the next 15 minutes."
+            ),
+            .init(
+                id: "tomorrow",
+                title: "Change tomorrow",
+                backendPrompt: "What should I change tomorrow based on today?"
+            ),
+            .init(id: "week", title: "Interpret week", backendPrompt: interpretWeek),
+            .init(
+                id: "learn",
+                title: "Point me to Learn",
+                backendPrompt: "Name one Learn card I should open next and why."
+            )
+        ]
+    }
+    
+    
+    private static func lateChatSuggestions() -> [CoachSuggestion] {
+        [
+            .init(
+                id: "shorter",
+                title: "Make that shorter",
+                backendPrompt: "Make your last answer shorter and more actionable."
+            ),
+            .init(
+                id: "evening",
+                title: "Evening wind-down",
+                backendPrompt: "Help me wind down tonight without another boom–bust."
+            ),
+            .init(id: "insight", title: "Deepen insight", backendPrompt: deepenInsight),
             .init(
                 id: "clarify",
                 title: "Clarify last tip",
-                prompt: "Clarify the most important tip from your last reply with one concrete example."
+                backendPrompt: "Clarify the most important tip from your last reply with one concrete example."
             )
         ]
     }

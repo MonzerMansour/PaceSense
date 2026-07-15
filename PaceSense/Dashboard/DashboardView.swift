@@ -249,8 +249,8 @@ struct DashboardView: View {
     }
     
     
-    private func openCoach(with prompt: String) {
-        coachPendingPrompt = prompt
+    private func openCoach(display: String, backend: String) {
+        coachPendingPrompt = CoachPendingPromptCodec.encode(display: display, backend: backend)
         selectedTab = .coach
     }
 }

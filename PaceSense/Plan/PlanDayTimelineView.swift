@@ -17,7 +17,10 @@ struct PlanDayTimelineView: View {
     let speziEvents: [Event]
     let doseSlots: [DoseSlot]
     let planOccurrences: [PlanOccurrence]
+    let phoneCalendarEvents: [CalendarEventSummary]
     let onOpenSpeziEvent: (Event) -> Void
+    let onEditPlanEvent: (PlanOccurrence) -> Void
+    let onReschedulePlanEvent: (PlanOccurrence, Date) -> Void
     let onDeletePlanEvent: (UUID) -> Void
     let onMarkTaken: (DoseSlot) -> Void
     
@@ -91,30 +94,44 @@ struct PlanDayTimelineView: View {
         let width = max((laneWidth - columnSpacing * (columnCount - 1)) / columnCount, 40)
         let leadingOffset = CGFloat(item.column) * (width + columnSpacing)
         
-        Group {
-            switch item.block.kind {
-            case let .spezi(event):
-                Button {
-                    onOpenSpeziEvent(event)
-                } label: {
-                    card(item.block, showTaken: false)
-                }
-                .buttonStyle(.plain)
-            case let .plan(occurrence):
-                card(item.block, showTaken: false)
-                    .contextMenu {
-                        Button("Delete event", systemImage: "trash", role: .destructive) {
-                            onDeletePlanEvent(occurrence.eventID)
-                        }
+        switch item.block.kind {
+        case let .plan(occurrence):
+            PlanTimelineOccurrenceBlock(
+                occurrence: occurrence,
+                title: item.block.title,
+                subtitle: item.block.subtitle,
+                systemImage: item.block.systemImage,
+                width: width,
+                height: height,
+                top: top,
+                leadingOffset: leadingOffset,
+                hourHeight: hourHeight,
+                onEdit: { onEditPlanEvent(occurrence) },
+                onReschedule: { newStart in onReschedulePlanEvent(occurrence, newStart) },
+                onDelete: { onDeletePlanEvent(occurrence.eventID) }
+            )
+        default:
+            Group {
+                switch item.block.kind {
+                case let .spezi(event):
+                    Button { onOpenSpeziEvent(event) } label: {
+                        card(item.block, showTaken: false)
                     }
-            case let .medication(slot):
-                card(item.block, showTaken: slot.scheduledAt <= .now.addingTimeInterval(2 * 3600)) {
-                    onMarkTaken(slot)
+                    .buttonStyle(.plain)
+                case .external:
+                    card(item.block, showTaken: false)
+                        .allowsHitTesting(false)
+                case let .medication(slot):
+                    card(item.block, showTaken: slot.scheduledAt <= .now.addingTimeInterval(2 * 3600)) {
+                        onMarkTaken(slot)
+                    }
+                case .plan:
+                    EmptyView()
                 }
             }
+            .frame(width: width, height: height, alignment: .top)
+            .offset(x: leadingOffset, y: top)
         }
-        .frame(width: width, height: height, alignment: .top)
-        .offset(x: leadingOffset, y: top)
     }
     
     private func card(
@@ -152,63 +169,27 @@ struct PlanDayTimelineView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1)
+                .strokeBorder(borderColor(for: block), lineWidth: 1)
         )
     }
     
     
+    private func borderColor(for block: PlacedBlock) -> Color {
+        if case .external = block.kind {
+            return Color.blue.opacity(0.35)
+        }
+        return Color.accentColor.opacity(0.25)
+    }
+    
+    
     private func buildBlocks() -> [PlacedBlock] {
-        var blocks: [PlacedBlock] = []
-        
-        for slot in doseSlots where Calendar.current.isDate(slot.scheduledAt, inSameDayAs: day) {
-            blocks.append(
-                PlacedBlock(
-                    id: "med-\(slot.id)",
-                    start: slot.scheduledAt,
-                    durationMinutes: nil,
-                    title: slot.title,
-                    subtitle: slot.detail,
-                    systemImage: "pills.fill",
-                    kind: .medication(slot)
-                )
-            )
-        }
-        
-        for event in speziEvents where !event.completed {
-            blocks.append(
-                PlacedBlock(
-                    id: "spezi-\(event.id)",
-                    start: event.occurrence.start,
-                    durationMinutes: nil,
-                    title: String(localized: event.task.title),
-                    subtitle: "",
-                    systemImage: icon(for: event),
-                    kind: .spezi(event)
-                )
-            )
-        }
-        
-        for occurrence in planOccurrences {
-            let subtitle: String
-            if occurrence.kind == .exercise {
-                subtitle = "\(occurrence.durationMinutes) min · ~\(occurrence.estimatedEnergyCost) energy"
-            } else {
-                subtitle = "\(occurrence.durationMinutes) min"
-            }
-            blocks.append(
-                PlacedBlock(
-                    id: occurrence.id,
-                    start: occurrence.start,
-                    durationMinutes: occurrence.durationMinutes,
-                    title: occurrence.title,
-                    subtitle: subtitle,
-                    systemImage: occurrence.kind.systemImage,
-                    kind: .plan(occurrence)
-                )
-            )
-        }
-        
-        return blocks
+        PlanTimelineBlockBuilder.blocks(
+            day: day,
+            speziEvents: speziEvents,
+            doseSlots: doseSlots,
+            planOccurrences: planOccurrences,
+            phoneCalendarEvents: phoneCalendarEvents
+        )
     }
     
     
@@ -233,96 +214,5 @@ struct PlanDayTimelineView: View {
         components.hour = hour
         let date = Calendar.current.date(from: components) ?? .now
         return date.formatted(date: .omitted, time: .shortened)
-    }
-    
-    private func icon(for event: Event) -> String {
-        switch event.task.id {
-        case "energy-check-in": "sun.max.fill"
-        case "evening-check-in": "moon.stars.fill"
-        case "weekly-pacing-review": "chart.bar.fill"
-        default: "checklist"
-        }
-    }
-}
-
-
-private struct PlacedBlock: Identifiable {
-    enum Kind {
-        case medication(DoseSlot)
-        case spezi(Event)
-        case plan(PlanOccurrence)
-    }
-    
-    let id: String
-    let start: Date
-    /// `nil` = fixed-size pin (meds / check-ins), not a duration span.
-    let durationMinutes: Int?
-    let title: String
-    let subtitle: String
-    let systemImage: String
-    let kind: Kind
-    
-    
-    /// End used for overlap packing (pins get a short virtual span).
-    var packingEnd: Date {
-        if let durationMinutes {
-            return start.addingTimeInterval(TimeInterval(durationMinutes * 60))
-        }
-        return start.addingTimeInterval(40 * 60)
-    }
-}
-
-
-private struct LaidOutBlock: Identifiable {
-    var id: String { block.id }
-    let block: PlacedBlock
-    let column: Int
-    let columnCount: Int
-}
-
-
-private enum OverlapLayout {
-    /// Packs overlapping blocks into side-by-side columns (classic calendar layout).
-    static func assignColumns(_ blocks: [PlacedBlock]) -> [LaidOutBlock] {
-        let sorted = blocks.sorted { lhs, rhs in
-            if lhs.start != rhs.start {
-                return lhs.start < rhs.start
-            }
-            return lhs.packingEnd > rhs.packingEnd
-        }
-        
-        var result: [LaidOutBlock] = []
-        var index = 0
-        while index < sorted.count {
-            var cluster = [sorted[index]]
-            var clusterEnd = sorted[index].packingEnd
-            var next = index + 1
-            while next < sorted.count, sorted[next].start < clusterEnd {
-                cluster.append(sorted[next])
-                clusterEnd = max(clusterEnd, sorted[next].packingEnd)
-                next += 1
-            }
-            
-            var columnEnds: [Date] = []
-            var columns = Array(repeating: 0, count: cluster.count)
-            for (clusterIndex, block) in cluster.enumerated() {
-                if let free = columnEnds.firstIndex(where: { $0 <= block.start }) {
-                    columns[clusterIndex] = free
-                    columnEnds[free] = block.packingEnd
-                } else {
-                    columns[clusterIndex] = columnEnds.count
-                    columnEnds.append(block.packingEnd)
-                }
-            }
-            
-            let count = max(columnEnds.count, 1)
-            for (clusterIndex, block) in cluster.enumerated() {
-                result.append(
-                    LaidOutBlock(block: block, column: columns[clusterIndex], columnCount: count)
-                )
-            }
-            index = next
-        }
-        return result
     }
 }

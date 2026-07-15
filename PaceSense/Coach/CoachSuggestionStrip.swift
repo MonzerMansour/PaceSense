@@ -11,7 +11,7 @@ import SwiftUI
 
 struct CoachSuggestionStrip: View {
     let suggestions: [CoachSuggestion]
-    let onSelect: (String) -> Void
+    let onSelect: (CoachSuggestion) -> Void
     
     
     var body: some View {
@@ -19,7 +19,7 @@ struct CoachSuggestionStrip: View {
             HStack(spacing: 8) {
                 ForEach(suggestions) { suggestion in
                     Button(suggestion.title) {
-                        onSelect(suggestion.prompt)
+                        onSelect(suggestion)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

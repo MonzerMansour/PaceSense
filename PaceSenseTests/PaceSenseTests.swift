@@ -118,6 +118,54 @@ final class PaceSenseTests: XCTestCase {
     }
     
     
+    func testCoachPlanParserExtractsJSON() {
+        let text = """
+            Here is a gentle plan.
+            ```json
+            {"planEvents":[{"title":"Walk","kind":"exercise","startHour":10,"startMinute":0,"durationMinutes":15,"exerciseType":"walk","notes":null}]}
+            ```
+            """
+        let proposal = CoachPlanParser.parse(from: text)
+        XCTAssertEqual(proposal?.planEvents.count, 1)
+        XCTAssertEqual(proposal?.planEvents.first?.title, "Walk")
+    }
+    
+    
+    func testCoachPlanParserSanitizeRemovesJSON() {
+        let text = """
+            Here's a practical pacing plan for the rest of your day.
+            json {"planEvents":[{"title":"Rest","kind":"rest","startHour":14,"startMinute":0,"durationMinutes":30,"exerciseType":null,"notes":null}]}
+            """
+        let cleaned = CoachPlanParser.sanitizeForDisplay(text)
+        XCTAssertTrue(cleaned.contains("practical pacing plan"))
+        XCTAssertFalse(cleaned.contains("planEvents"))
+        XCTAssertFalse(cleaned.contains("json {"))
+    }
+    
+    
+    func testCoachPlanParserExtractsNarrativeSchedule() {
+        let text = """
+            Here is a breakdown of your day:
+            Afternoon: your Checkup at 12:00 PM and a Walk at 12:33 PM.
+            Evening: a second Walk at 6:01 PM.
+            """
+        let proposal = CoachPlanParser.parse(from: text)
+        XCTAssertEqual(proposal?.planEvents.count, 3)
+        XCTAssertEqual(proposal?.planEvents.map(\.title), ["Checkup", "Walk", "Walk"])
+    }
+    
+    
+    func testCoachPendingPromptCodecRoundTrip() {
+        let encoded = CoachPendingPromptCodec.encode(
+            display: "Plan my day",
+            backend: CoachPrompts.planMyDayBackend
+        )
+        let decoded = CoachPendingPromptCodec.decode(encoded)
+        XCTAssertEqual(decoded.display, "Plan my day")
+        XCTAssertEqual(decoded.backend, CoachPrompts.planMyDayBackend)
+    }
+    
+    
     func testMedicationClusteringGroupsNearbyMeds() {
         let calendar = Calendar(identifier: .gregorian)
         let nowComponents = DateComponents(year: 2026, month: 7, day: 14, hour: 7, minute: 0)

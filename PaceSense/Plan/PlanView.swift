@@ -21,6 +21,7 @@ struct PlanView: View {
     @Environment(CheckInStore.self) private var checkInStore
     @Environment(MedicationStore.self) private var medicationStore
     @Environment(PlanEventStore.self) private var planStore
+    @Environment(EventKitCalendarStore.self) private var calendarStore
     
     @Binding private var presentingAccount: Bool
     
@@ -33,7 +34,9 @@ struct PlanView: View {
     @State private var presentedEvent: Event?
     @State private var presentingAddEvent = false
     @State private var presentingAddMedicine = false
+    @State private var presentingCalendarSettings = false
     @State private var editingMedication: Medication?
+    @State private var editingOccurrence: PlanOccurrence?
     
     
     private var displayMode: PlanDisplayMode {
@@ -69,35 +72,56 @@ struct PlanView: View {
     
     
     var body: some View {
-        @Bindable var scheduler = scheduler
-        
-        NavigationStack {
-            planScrollContent
-                .navigationTitle("Plan")
-                .viewStateAlert(state: $scheduler.viewState)
-                .toolbar { planToolbar }
-                .fullScreenCover(item: $presentedEvent) { event in
-                    EventView(event)
-                }
-                .sheet(isPresented: $presentingAddEvent) {
-                    PlanAddEventSheet(day: focusedDay, stepsToday: stepsToday, stepBudget: stepBudget)
-                }
-                .sheet(isPresented: $presentingAddMedicine) {
-                    NavigationStack {
-                        MedicationEditorView()
-                    }
-                }
-                .sheet(item: $editingMedication) { medication in
-                    NavigationStack {
-                        MedicationEditorView(existing: medication)
-                    }
-                }
-                .onAppear {
-                    if focusDayKey.isEmpty {
-                        focusDayKey = CheckInStore.dayKey(for: .now)
-                    }
-                }
+        attachPresentations(scheduler: scheduler) {
+            NavigationStack {
+                planScrollContent
+                    .navigationTitle("Plan")
+                    .toolbar { planToolbar }
+            }
         }
+    }
+    
+    
+    @ViewBuilder
+    private func attachPresentations<Content: View>(
+        @Bindable scheduler: PaceSenseScheduler,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .viewStateAlert(state: $scheduler.viewState)
+            .fullScreenCover(item: $presentedEvent) { event in
+                EventView(event)
+            }
+            .sheet(isPresented: $presentingAddEvent) {
+                PlanAddEventSheet(day: focusedDay, stepsToday: stepsToday, stepBudget: stepBudget)
+            }
+            .sheet(isPresented: $presentingAddMedicine) {
+                NavigationStack { MedicationEditorView() }
+            }
+            .sheet(item: $editingMedication) { medication in
+                NavigationStack { MedicationEditorView(existing: medication) }
+            }
+            .sheet(item: $editingOccurrence) { occurrence in
+                if let event = planStore.event(for: occurrence.eventID) {
+                    PlanEditEventSheet(
+                        event: event,
+                        occurrenceStart: occurrence.start,
+                        stepsToday: stepsToday,
+                        stepBudget: stepBudget
+                    )
+                }
+            }
+            .sheet(isPresented: $presentingCalendarSettings) {
+                PlanCalendarSettingsSheet()
+            }
+            .task(id: focusDayKey) {
+                calendarStore.refreshAuthorizationState()
+            }
+            .onAppear {
+                if focusDayKey.isEmpty {
+                    focusDayKey = CheckInStore.dayKey(for: .now)
+                }
+            }
     }
     
     
@@ -114,8 +138,11 @@ struct PlanView: View {
                         day: focusedDay,
                         doseSlots: doseSlots(for: focusedDay),
                         planOccurrences: planStore.occurrences(on: focusedDay),
+                        phoneCalendarEvents: phoneEvents(for: focusedDay),
                         onOpenSpeziEvent: { presentedEvent = $0 },
-                        onDeletePlanEvent: { planStore.delete($0) },
+                        onEditPlanEvent: { editingOccurrence = $0 },
+                        onReschedulePlanEvent: reschedulePlanEvent,
+                        onDeletePlanEvent: deletePlanEvent,
                         onMarkTaken: { medicationStore.markTaken($0) }
                     )
                     .id(CheckInStore.dayKey(for: focusedDay))
@@ -150,6 +177,13 @@ struct PlanView: View {
     }
     
     @ToolbarContentBuilder private var planToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                presentingCalendarSettings = true
+            } label: {
+                Label("Calendar sync", systemImage: "calendar.badge.clock")
+            }
+        }
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button("Add event", systemImage: "figure.run") {
@@ -182,50 +216,12 @@ struct PlanView: View {
     }
     
     private var weekStrip: some View {
-        HStack(spacing: 8) {
-            ForEach(weekDays, id: \.self) { day in
-                dayChip(day)
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    if value.translation.width < -40 {
-                        shiftWeek(by: 1)
-                    } else if value.translation.width > 40 {
-                        shiftWeek(by: -1)
-                    }
-                }
+        PlanWeekStrip(
+            weekDays: weekDays,
+            focusedDay: focusedDay,
+            onSelectDay: { focusDayKey = CheckInStore.dayKey(for: $0) },
+            onShiftWeek: shiftWeek
         )
-        .animation(.easeInOut(duration: 0.2), value: focusDayKey)
-    }
-    
-    private func dayChip(_ day: Date) -> some View {
-        Button {
-            focusDayKey = CheckInStore.dayKey(for: day)
-        } label: {
-            VStack(spacing: 4) {
-                Text(day.formatted(.dateTime.weekday(.narrow)))
-                    .font(.caption2)
-                Text(day.formatted(.dateTime.day()))
-                    .font(.headline)
-            }
-            .frame(width: 44, height: 52)
-            .background(
-                CheckInStore.dayKey(for: day) == CheckInStore.dayKey(for: focusedDay)
-                    ? Color.accentColor.opacity(0.2)
-                    : Color.clear,
-                in: RoundedRectangle(cornerRadius: 10)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(.quaternary)
-            )
-        }
-        .buttonStyle(.plain)
     }
     
     private var disclaimer: some View {
@@ -264,6 +260,31 @@ struct PlanView: View {
     }
     
     
+    private func phoneEvents(for day: Date) -> [CalendarEventSummary] {
+        calendarStore.events(on: day).filter { !$0.isFromPaceSenseCalendar }
+    }
+    
+    
+    private func reschedulePlanEvent(_ occurrence: PlanOccurrence, to newStart: Date) {
+        planStore.rescheduleOccurrence(occurrence, to: newStart)
+        if let event = planStore.event(for: occurrence.eventID), calendarStore.syncEnabled {
+            _Concurrency.Task {
+                if let identifier = try? await calendarStore.syncToPhoneCalendar(event) {
+                    planStore.updateEventKitIdentifier(occurrence.eventID, identifier: identifier)
+                }
+            }
+        }
+    }
+    
+    
+    private func deletePlanEvent(_ eventID: UUID) {
+        if let event = planStore.event(for: eventID) {
+            calendarStore.deleteFromPhoneCalendar(eventKitIdentifier: event.eventKitIdentifier)
+        }
+        planStore.delete(eventID)
+    }
+    
+    
     private func doseSlots(for day: Date) -> [DoseSlot] {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
@@ -274,51 +295,5 @@ struct PlanView: View {
             calendar: calendar
         )
         .filter { calendar.isDate($0.scheduledAt, inSameDayAs: day) }
-    }
-}
-
-
-/// Isolates `@EventQuery` so the day range can be recreated with `.id(dayKey)`.
-private struct PlanDayContainer: View {
-    let day: Date
-    let doseSlots: [DoseSlot]
-    let planOccurrences: [PlanOccurrence]
-    let onOpenSpeziEvent: (Event) -> Void
-    let onDeletePlanEvent: (UUID) -> Void
-    let onMarkTaken: (DoseSlot) -> Void
-    
-    @EventQuery private var events: [Event]
-    
-    
-    var body: some View {
-        PlanDayTimelineView(
-            day: day,
-            speziEvents: events.filter { !$0.completed },
-            doseSlots: doseSlots,
-            planOccurrences: planOccurrences,
-            onOpenSpeziEvent: onOpenSpeziEvent,
-            onDeletePlanEvent: onDeletePlanEvent,
-            onMarkTaken: onMarkTaken
-        )
-    }
-    
-    
-    init(
-        day: Date,
-        doseSlots: [DoseSlot],
-        planOccurrences: [PlanOccurrence],
-        onOpenSpeziEvent: @escaping (Event) -> Void,
-        onDeletePlanEvent: @escaping (UUID) -> Void,
-        onMarkTaken: @escaping (DoseSlot) -> Void
-    ) {
-        self.day = day
-        self.doseSlots = doseSlots
-        self.planOccurrences = planOccurrences
-        self.onOpenSpeziEvent = onOpenSpeziEvent
-        self.onDeletePlanEvent = onDeletePlanEvent
-        self.onMarkTaken = onMarkTaken
-        let start = Calendar.current.startOfDay(for: day)
-        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
-        self._events = EventQuery(in: start..<end)
     }
 }

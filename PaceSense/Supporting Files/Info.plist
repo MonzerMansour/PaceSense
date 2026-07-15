@@ -32,6 +32,10 @@
 	<string>PaceSense reads steps, heart rate, blood pressure, and blood glucose from HealthKit (iPhone and Apple Watch) to show pacing progress and health alerts.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>PaceSense reads steps, heart rate, blood pressure, and blood glucose from HealthKit (iPhone and Apple Watch) to show pacing progress and health alerts.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>PaceSense reads your calendar to plan around busy times and can add plan events to a separate PaceSense calendar on your phone.</string>
+	<key>NSCalendarsWriteOnlyAccessDescription</key>
+	<string>PaceSense can add your pacing plan events to a separate PaceSense calendar on your phone.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>This message should never appear. Please adjust this when you start using location information. We have to put this in here as ResearchKit has the possibility to use it and not putting it here returns an error on AppStore Connect.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

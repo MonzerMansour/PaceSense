@@ -101,6 +101,8 @@ struct PlanEvent: Identifiable, Codable, Hashable, Sendable {
     var recurrence: Recurrence
     var notes: String
     var createdAt: Date
+    /// EventKit identifier when exported to the PaceSense phone calendar.
+    var eventKitIdentifier: String?
     
     
     init(
@@ -112,7 +114,8 @@ struct PlanEvent: Identifiable, Codable, Hashable, Sendable {
         durationMinutes: Int,
         recurrence: Recurrence = .none,
         notes: String = "",
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        eventKitIdentifier: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -123,6 +126,7 @@ struct PlanEvent: Identifiable, Codable, Hashable, Sendable {
         self.recurrence = recurrence
         self.notes = notes
         self.createdAt = createdAt
+        self.eventKitIdentifier = eventKitIdentifier
     }
     
     
@@ -182,5 +186,19 @@ enum ExerciseEnergyEstimator {
             return nil
         }
         return "This looks heavy versus today’s remaining budget (~\(remaining) steps left). You can still add it — consider shortening or asking Coach about a gentler option."
+    }
+}
+
+
+extension PlanEvent.Kind {
+    init(coachKind: String) {
+        switch coachKind.lowercased() {
+        case "exercise", "movement":
+            self = .exercise
+        case "appointment":
+            self = .appointment
+        default:
+            self = .custom
+        }
     }
 }

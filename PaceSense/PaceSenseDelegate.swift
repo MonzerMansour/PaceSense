@@ -58,6 +58,7 @@ class PaceSenseDelegate: SpeziAppDelegate {
             MedicationStore()
             AlertCenterStore()
             PlanEventStore()
+            EventKitCalendarStore()
             
             KeychainStorage()
             llmRunner

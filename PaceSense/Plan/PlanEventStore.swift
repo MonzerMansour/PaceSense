@@ -48,6 +48,43 @@ final class PlanEventStore: Module, DefaultInitializable, EnvironmentAccessible 
     
     
     @MainActor
+    func event(for id: UUID) -> PlanEvent? {
+        events.first { $0.id == id }
+    }
+    
+    
+    @MainActor
+    func upsertBatch(_ newEvents: [PlanEvent]) {
+        for event in newEvents {
+            upsert(event)
+        }
+    }
+    
+    
+    @MainActor
+    func rescheduleOccurrence(_ occurrence: PlanOccurrence, to newStart: Date, calendar: Calendar = .current) {
+        guard var event = event(for: occurrence.eventID) else { return }
+        if event.recurrence == .none || event.recurrence == .weekly {
+            event.start = newStart
+        } else {
+            let dayStart = calendar.startOfDay(for: event.start)
+            let hour = calendar.component(.hour, from: newStart)
+            let minute = calendar.component(.minute, from: newStart)
+            event.start = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: dayStart) ?? newStart
+        }
+        upsert(event)
+    }
+    
+    
+    @MainActor
+    func updateEventKitIdentifier(_ eventID: UUID, identifier: String?) {
+        guard var event = event(for: eventID) else { return }
+        event.eventKitIdentifier = identifier
+        upsert(event)
+    }
+    
+    
+    @MainActor
     func occurrences(on day: Date, calendar: Calendar = .current) -> [PlanOccurrence] {
         let dayStart = calendar.startOfDay(for: day)
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else {

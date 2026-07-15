@@ -63,6 +63,13 @@ enum CoachSessionFactory {
             - Never ask the user what their steps or budget are — those values are already provided in context.
             - Prefer actionable pacing plans with rest windows over vague encouragement.
             - You may mention PaceSense medicine reminder times from LIVE data, but never recommend doses, changes, or interactions.
+            - When the user asks to plan a day or week, read PHONE CALENDAR context in LIVE data and schedule around existing commitments.
+            - When proposing schedulable blocks, append a machine-readable JSON block after your human reply:
+              ```json
+              {"planEvents":[{"title":"Gentle walk","kind":"exercise","startHour":10,"startMinute":0,\
+              "durationMinutes":15,"exerciseType":"walk","notes":"optional"}]}
+              ```
+              Use kind: exercise, appointment, or custom. Use 24h startHour/startMinute. Include 1-6 realistic blocks only.
             """,
             """
             Live PaceSense context (provider: \(provider.title) / \(provider.modelLabel)):

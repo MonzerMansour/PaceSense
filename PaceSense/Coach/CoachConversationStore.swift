@@ -20,6 +20,10 @@ import SpeziLLMOpenAI
 final class CoachConversationStore: Module, DefaultInitializable, EnvironmentAccessible {
     private static let transcriptKey = "pacesense.coach.transcript"
     private static let liveDataMarker = "[PACESENSE_LIVE_DATA]"
+    private static let chipInstructionMarker = "[PACESENSE_CHIP_INSTRUCTION]"
+    
+    
+    @ObservationIgnored @MainActor private var pendingChipBackendPrompt: String?
     
     
     struct PersistedMessage: Codable, Sendable {
@@ -78,10 +82,27 @@ final class CoachConversationStore: Module, DefaultInitializable, EnvironmentAcc
     @MainActor
     func refreshLiveDataBeforeGenerate(checkInSummary: String, healthProfileLine: String?) {
         if let session = openAISession, activeProvider == .openAI {
+            removeChipInstruction(from: &session.context)
             refreshLiveData(on: session, snapshot: checkInSummary, healthProfileLine: healthProfileLine)
+            injectChipInstruction(into: session)
         } else if let session = geminiSession, activeProvider == .gemini {
+            removeChipInstruction(from: &session.context)
             refreshLiveData(on: session, snapshot: checkInSummary, healthProfileLine: healthProfileLine)
+            injectChipInstruction(into: session)
         }
+    }
+    
+    
+    @MainActor
+    func queueChipBackendPrompt(_ prompt: String) {
+        pendingChipBackendPrompt = prompt
+    }
+    
+    
+    @MainActor
+    func sanitizeLastAssistantMessageForDisplay() {
+        openAISession?.context.sanitizeLastAssistantMessageForDisplay()
+        geminiSession?.context.sanitizeLastAssistantMessageForDisplay()
     }
     
     
@@ -188,6 +209,30 @@ final class CoachConversationStore: Module, DefaultInitializable, EnvironmentAcc
             body += "\nHealth profile: \(healthProfileLine)"
         }
         session.context.append(systemMessage: body, insertAtStart: true)
+    }
+    
+    
+    @MainActor
+    private func injectChipInstruction(into session: some LLMSession) {
+        guard let prompt = pendingChipBackendPrompt else { return }
+        pendingChipBackendPrompt = nil
+        let body = """
+            \(Self.chipInstructionMarker)
+            The user tapped a suggestion chip. Their visible chat message is a short label only.
+            Follow this full instruction:
+            \(prompt)
+            """
+        session.context.append(systemMessage: body, insertAtStart: true)
+    }
+    
+    
+    private func removeChipInstruction(from context: inout LLMContext) {
+        context.removeAll {
+            if case .system = $0.role {
+                return $0.content.contains(Self.chipInstructionMarker)
+            }
+            return false
+        }
     }
     
     

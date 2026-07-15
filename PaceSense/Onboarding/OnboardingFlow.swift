@@ -18,6 +18,7 @@ import SwiftUI
 /// Displays an multi-step onboarding flow for the PaceSense.
 struct OnboardingFlow: View {
     @Environment(HealthKit.self) private var healthKit
+    @Environment(EventKitCalendarStore.self) private var calendarStore
     
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.notificationSettings) private var notificationSettings
@@ -55,6 +56,10 @@ struct OnboardingFlow: View {
             if !localNotificationAuthorization {
                 NotificationPermissions()
             }
+            
+            if !calendarStore.authorizationGranted {
+                CalendarPermissions()
+            }
         }
         .interactiveDismissDisabled(!completedOnboardingFlow)
         .onChange(of: scenePhase, initial: true) {
@@ -73,6 +78,7 @@ struct OnboardingFlow: View {
 #Preview {
     OnboardingFlow()
         .previewWith(standard: PaceSenseStandard()) {
+            EventKitCalendarStore()
             HealthKit()
             AccountConfiguration(service: InMemoryAccountService())
             PaceSenseScheduler()

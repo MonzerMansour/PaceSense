@@ -25,6 +25,12 @@ enum StorageKeys {
     /// Focused calendar day key `yyyy-MM-dd` for Plan (empty = today).
     static let planFocusDayKey = "plan.focusDayKey"
     
+    // MARK: - Calendar sync
+    /// Export PaceSense plan events to a dedicated phone calendar.
+    static let calendarSyncEnabled = "calendar.syncEnabled"
+    /// Cached EventKit calendar identifier for PaceSense export calendar.
+    static let paceSenseCalendarIdentifier = "calendar.paceSenseCalendarID"
+    
     // MARK: - Coach
     /// Preferred LLM provider for Pace Coach (`openai` or `gemini`).
     static let coachProvider = "coach.provider"

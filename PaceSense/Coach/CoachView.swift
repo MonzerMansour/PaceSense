@@ -24,6 +24,7 @@ struct CoachView: View {
     @Environment(CoachConversationStore.self) private var coachStore
     @Environment(MedicationStore.self) private var medicationStore
     @Environment(PlanEventStore.self) private var planStore
+    @Environment(EventKitCalendarStore.self) private var calendarStore
     
     @HealthKitStatisticsQuery(.stepCount, aggregatedBy: [.sum], over: .day, timeRange: .today)
     private var todaysStepStats
@@ -41,11 +42,13 @@ struct CoachView: View {
     
     @AppStorage(StorageKeys.coachProvider) private var providerRaw = CoachProvider.openAI.rawValue
     @AppStorage(StorageKeys.coachPendingPrompt) private var pendingPromptStorage = ""
+    @AppStorage(StorageKeys.homeTabSelection) private var selectedTab = HomeView.Tabs.coach.rawValue
     
     @State private var presentingAPIKeySheet = false
-    @State private var pendingPrompt: String?
+    @State private var pendingPrompt: (display: String, backend: String)?
     @State private var didAutoPromptForKey = false
     @State private var statusBanner: String?
+    @State private var pendingPlanProposal: CoachPlanProposal?
     
     
     private var preferredProvider: CoachProvider {
@@ -76,6 +79,12 @@ struct CoachView: View {
         }
         if let plan = planStore.coachSummaryLine() {
             summary += "\n\(plan)"
+        }
+        if let phoneDay = calendarStore.coachDaySummary() {
+            summary += "\n\(phoneDay)"
+        }
+        if let phoneWeek = calendarStore.coachWeekSummary() {
+            summary += "\n\(phoneWeek)"
         }
         return summary
     }
@@ -115,12 +124,10 @@ struct CoachView: View {
                     CoachStatusBanner(text: statusBanner) { self.statusBanner = nil }
                 }
                 chatArea
-                if coachStore.activeProvider != nil {
-                    CoachSuggestionStrip(suggestions: suggestions) { prompt in
-                        Task { await sendSuggestion(prompt) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        coachBottomChrome
                     }
-                }
-                footer
             }
             .navigationTitle("Coach")
             .toolbar { coachToolbar }
@@ -129,49 +136,51 @@ struct CoachView: View {
                 consumeStoredPendingPrompt()
                 await prepareSession(autoOpenKeysIfMissing: true)
             }
+            .onAppear {
+                scanForPlanProposal()
+                calendarStore.refreshAuthorizationState()
+            }
         }
+    }
+    
+    
+    @ViewBuilder private var coachBottomChrome: some View {
+        VStack(spacing: 0) {
+                if let pendingPlanProposal {
+                    CoachPlanCalendarWidget(
+                        proposal: pendingPlanProposal,
+                        onAdd: { selectedIDs, syncPhone in
+                            Task { await importProposal(pendingPlanProposal, selectedIDs: selectedIDs, syncPhone: syncPhone) }
+                        },
+                        onDismiss: { self.pendingPlanProposal = nil }
+                    )
+                .padding(.bottom, 4)
+            }
+            if coachStore.activeProvider != nil {
+                CoachSuggestionStrip(suggestions: suggestions) { suggestion in
+                    Task { await sendSuggestion(suggestion) }
+                }
+            }
+            footer
+        }
+        .background(.bar)
     }
     
     
     @ViewBuilder private var chatArea: some View {
-        if coachStore.activeProvider == .openAI, let session = coachStore.openAISession {
-            PaceCoachChatView(
-                session: sessionBinding(session),
-                onBeforeGenerate: refreshLiveData,
-                onAfterGenerate: { coachStore.persistTranscriptFromActiveSession() },
-                onMissingOrInvalidKey: { presentingAPIKeySheet = true },
-                onRequestFailed: { statusBanner = $0 }
-            )
-        } else if coachStore.activeProvider == .gemini, let session = coachStore.geminiSession {
-            PaceCoachChatView(
-                session: sessionBinding(session),
-                onBeforeGenerate: refreshLiveData,
-                onAfterGenerate: { coachStore.persistTranscriptFromActiveSession() },
-                onMissingOrInvalidKey: { presentingAPIKeySheet = true },
-                onRequestFailed: { statusBanner = $0 }
-            )
-        } else if CoachSessionFactory.resolvedProvider(in: keychainStorage, preferred: preferredProvider) != nil {
-            ProgressView("Starting coach…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            missingKeyState
-        }
-    }
-    
-    
-    private var missingKeyState: some View {
-        ContentUnavailableView {
-            Label("Add an API key", systemImage: "key.fill")
-        } description: {
-            Text("Use API Keys (top left) to add OpenAI or Gemini. Chat stays greyed out until a key is saved.")
-                .foregroundStyle(.secondary)
-        } actions: {
-            Button("Add API Key") { presentingAPIKeySheet = true }
-                .buttonStyle(.borderedProminent)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground).opacity(0.7))
+        CoachChatArea(
+            coachStore: coachStore,
+            hasResolvedKey: CoachSessionFactory.resolvedProvider(in: keychainStorage, preferred: preferredProvider) != nil,
+            onBeforeGenerate: refreshLiveData,
+            onAfterGenerate: {
+                scanForPlanProposal()
+                coachStore.sanitizeLastAssistantMessageForDisplay()
+                coachStore.persistTranscriptFromActiveSession()
+            },
+            onMissingOrInvalidKey: { presentingAPIKeySheet = true },
+            onRequestFailed: { statusBanner = $0 },
+            onOpenAPIKeys: { presentingAPIKeySheet = true }
+        )
     }
     
     
@@ -222,11 +231,6 @@ struct CoachView: View {
     }
     
     
-    private func sessionBinding<Session: LLMSession>(_ session: Session) -> Binding<Session> {
-        Binding(get: { session }, set: { _ in })
-    }
-    
-    
     private func refreshLiveData() {
         coachStore.refreshLiveDataBeforeGenerate(
             checkInSummary: checkInSummary,
@@ -252,7 +256,7 @@ struct CoachView: View {
     private func consumeStoredPendingPrompt() {
         let trimmed = pendingPromptStorage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        pendingPrompt = trimmed
+        pendingPrompt = CoachPendingPromptCodec.decode(trimmed)
         pendingPromptStorage = ""
     }
     
@@ -274,26 +278,84 @@ struct CoachView: View {
         )
         
         if let pendingPrompt {
-            let trimmed = pendingPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            let queued = pendingPrompt
             self.pendingPrompt = nil
-            if !trimmed.isEmpty {
-                await sendSuggestion(trimmed)
+            if !queued.display.isEmpty {
+                await sendQueuedPrompt(display: queued.display, backend: queued.backend)
             }
+        }
+    }
+}
+
+
+extension CoachView {
+    @MainActor
+    func scanForPlanProposal() {
+        pendingPlanProposal = CoachPlanImporter.scanProposal(from: coachStore)
+    }
+    
+    
+    @MainActor
+    func importProposal(
+        _ proposal: CoachPlanProposal,
+        selectedIDs: Set<String>,
+        syncPhone: Bool
+    ) async {
+        let result = await CoachPlanImporter.importProposal(
+            proposal,
+            selectedIDs: selectedIDs,
+            planStore: planStore,
+            calendarStore: calendarStore,
+            syncPhone: syncPhone
+        )
+        pendingPlanProposal = nil
+        
+        guard result.planCount > 0 else { return }
+        
+        if result.phoneSyncRequested {
+            if !result.phoneAccessGranted {
+                statusBanner = """
+                    Added \(result.planCount) event\(result.planCount == 1 ? "" : "s") to Plan. \
+                    Allow calendar access to sync to your phone (Plan tab → calendar icon).
+                    """
+            } else if result.phoneSyncCount < result.planCount {
+                statusBanner = """
+                    Added \(result.planCount) to Plan. Synced \(result.phoneSyncCount) to the PaceSense phone calendar \
+                    (check the PaceSense calendar in the Calendar app).
+                    """
+                selectedTab = HomeView.Tabs.plan.rawValue
+            } else {
+                statusBanner = """
+                    Added \(result.planCount) to Plan and your PaceSense phone calendar. \
+                    Open the Plan tab or Calendar app → PaceSense calendar to see them.
+                    """
+                selectedTab = HomeView.Tabs.plan.rawValue
+            }
+        } else {
+            statusBanner = "Added \(result.planCount) event\(result.planCount == 1 ? "" : "s") to Plan."
+            selectedTab = HomeView.Tabs.plan.rawValue
         }
     }
     
     
     @MainActor
-    private func sendSuggestion(_ prompt: String) async {
+    func sendSuggestion(_ suggestion: CoachSuggestion) async {
+        await sendQueuedPrompt(display: suggestion.title, backend: suggestion.backendPrompt)
+    }
+    
+    
+    @MainActor
+    func sendQueuedPrompt(display: String, backend: String) async {
         statusBanner = nil
-        refreshLiveData()
+        coachStore.queueChipBackendPrompt(backend)
         switch coachStore.activeProvider {
         case .openAI:
-            coachStore.openAISession?.context.append(userInput: prompt)
+            coachStore.openAISession?.context.append(userInput: display)
         case .gemini:
-            coachStore.geminiSession?.context.append(userInput: prompt)
+            coachStore.geminiSession?.context.append(userInput: display)
         case .none:
-            pendingPrompt = prompt
+            pendingPrompt = (display, backend)
+            pendingPromptStorage = CoachPendingPromptCodec.encode(display: display, backend: backend)
             presentingAPIKeySheet = true
         }
     }
@@ -307,6 +369,7 @@ struct CoachView: View {
             CoachConversationStore()
             MedicationStore()
             PlanEventStore()
+            EventKitCalendarStore()
             KeychainStorage()
             LLMRunner {
                 LLMOpenAIPlatform(configuration: .init(authToken: .keychain(for: LLMOpenAIPlatform.self)))

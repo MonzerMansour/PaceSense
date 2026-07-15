@@ -11,7 +11,7 @@ import SwiftUI
 
 struct DashboardAIAssistCard: View {
     let weeklyInsightText: String
-    let onOpenCoach: (String) -> Void
+    let onOpenCoach: (_ display: String, _ backend: String) -> Void
     
     
     var body: some View {
@@ -21,13 +21,13 @@ struct DashboardAIAssistCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                assistButton("Plan my day", systemImage: "calendar", prompt: CoachPrompts.planMyDay)
-                assistButton("Morning briefing", systemImage: "sun.horizon", prompt: CoachPrompts.morningBriefing)
-                assistButton("Interpret week", systemImage: "chart.line.uptrend.xyaxis", prompt: CoachPrompts.interpretWeek)
+                assistButton("Plan my day", systemImage: "calendar", backend: CoachPrompts.planMyDayBackend)
+                assistButton("Morning briefing", systemImage: "sun.horizon", backend: CoachPrompts.morningBriefing)
+                assistButton("Interpret week", systemImage: "chart.line.uptrend.xyaxis", backend: CoachPrompts.interpretWeek)
                 assistButton(
                     "Deepen insight",
                     systemImage: "lightbulb.fill",
-                    prompt: CoachPrompts.deepenInsight + "\n\nInsight: \(weeklyInsightText)"
+                    backend: CoachPrompts.deepenInsight + "\n\nInsight: \(weeklyInsightText)"
                 )
             }
         }
@@ -37,9 +37,9 @@ struct DashboardAIAssistCard: View {
     }
     
     
-    private func assistButton(_ title: String, systemImage: String, prompt: String) -> some View {
+    private func assistButton(_ title: String, systemImage: String, backend: String) -> some View {
         Button {
-            onOpenCoach(prompt)
+            onOpenCoach(title, backend)
         } label: {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
